@@ -19,6 +19,7 @@ def _install_dev_dependencies(ctx):
         name = "junit",
         sha256 = "8e495b634469d64fb8acfa3495a065cbacc8a0fff55ce1e31007be4c16dc57d3",
         urls = [
+            "https://maven-central.storage-download.googleapis.com/maven2/junit/junit/4.13.2/junit-4.13.2.jar",
             "https://repo1.maven.org/maven2/junit/junit/4.13.2/junit-4.13.2.jar",
         ],
     )

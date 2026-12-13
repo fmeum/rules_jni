@@ -15,8 +15,10 @@
 load("@bazel_skylib//lib:new_sets.bzl", "sets")
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
 load("@fmeum_rules_jni//jni:defs.bzl", "cc_jni_library")
-load("@platforms//host:constraints.bzl", "HOST_CONSTRAINTS")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_toolchain_config_lib.bzl", "feature")
+load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
+load("@rules_cc//cc/toolchains:cc_toolchain.bzl", "cc_toolchain")
 
 MULTI_PLATFORM_TEST_NATIVE_LIBRARY_NAME = "multi_platform_native_lib"
 
@@ -79,41 +81,23 @@ multi_platform_test = analysistest.make(
     },
 )
 
-def _get_host_constraint_value(constraint_setting):
-    constraint_prefix = "@platforms//%s:" % constraint_setting
-    for constraint in HOST_CONSTRAINTS:
-        if constraint.startswith(constraint_prefix):
-            return constraint[len(constraint_prefix):]
-    fail("Failed to find value for %s in HOST_CONSTRAINTS: %s" % (constraint_setting, HOST_CONSTRAINTS))
+def _fake_cc_toolchain_config_impl(ctx):
+    return cc_common.create_cc_toolchain_config_info(
+        ctx = ctx,
+        toolchain_identifier = "fake",
+        compiler = "fake",
+        # Required by Bazel 7.
+        target_system_name = "fake",
+        target_cpu = "fake",
+        target_libc = "fake",
+        features = [feature(name = "supports_dynamic_linker", enabled = True)],
+    )
 
-def _get_host_legacy_cpu():
-    cpu = _get_host_constraint_value("cpu")
-    os = _get_host_constraint_value("os")
-
-    if os == "osx" and cpu == "aarch64":
-        return "darwin_arm64"
-    if cpu != "x86_64":
-        fail("This test requires the host CPU to be x86_64 or darwin_arm64, got: %s" % cpu)
-    if os == "linux":
-        return "k8"
-    elif os == "windows":
-        return "x64_windows"
-    elif os == "osx":
-        return "darwin_x86_64"
-    else:
-        fail("This test requires the host OS to be linux, macos or windows, got: %s" % os)
-
-def _get_host_cc_toolchain_label():
-    legacy_cpu = _get_host_legacy_cpu()
-    if legacy_cpu.startswith("darwin_"):
-        # With Bazel 9 and newer, rules_cc no longer autoconfigures a C++
-        # toolchain on macOS and apple_support provides it instead.
-        return "@local_config_apple_cc//:cc-compiler-%s" % legacy_cpu
-    return "@local_config_cc//:cc-compiler-%s" % legacy_cpu
+_fake_cc_toolchain_config = rule(
+    implementation = _fake_cc_toolchain_config_impl,
+)
 
 def _test_multi_platform():
-    local_config_cc_toolchain_label = _get_host_cc_toolchain_label()
-
     native.platform(
         name = "multi_platform_linux",
         constraint_values = [
@@ -136,15 +120,27 @@ def _test_multi_platform():
         ],
     )
 
-    # These fake toolchains are simply the host autodetected cc toolchain, but
-    # marked as supporting the given target architecture.
+    # A C++ toolchain that can't build anything, but supports analysis for all
+    # target platforms.
+    _fake_cc_toolchain_config(name = "fake_cc_toolchain_config")
+    native.filegroup(name = "fake_cc_toolchain_files")
+    cc_toolchain(
+        name = "fake_cc_toolchain",
+        all_files = ":fake_cc_toolchain_files",
+        compiler_files = ":fake_cc_toolchain_files",
+        dwp_files = ":fake_cc_toolchain_files",
+        linker_files = ":fake_cc_toolchain_files",
+        objcopy_files = ":fake_cc_toolchain_files",
+        strip_files = ":fake_cc_toolchain_files",
+        toolchain_config = ":fake_cc_toolchain_config",
+    )
     native.toolchain(
         name = "fake_linux_toolchain",
         target_compatible_with = [
             "@platforms//os:linux",
             "@platforms//cpu:x86_64",
         ],
-        toolchain = local_config_cc_toolchain_label,
+        toolchain = ":fake_cc_toolchain",
         toolchain_type = "@bazel_tools//tools/cpp:toolchain_type",
     )
     native.toolchain(
@@ -153,7 +149,7 @@ def _test_multi_platform():
             "@platforms//os:macos",
             "@platforms//cpu:x86_64",
         ],
-        toolchain = local_config_cc_toolchain_label,
+        toolchain = ":fake_cc_toolchain",
         toolchain_type = "@bazel_tools//tools/cpp:toolchain_type",
     )
     native.toolchain(
@@ -162,7 +158,7 @@ def _test_multi_platform():
             "@platforms//os:windows",
             "@platforms//cpu:x86_64",
         ],
-        toolchain = local_config_cc_toolchain_label,
+        toolchain = ":fake_cc_toolchain",
         toolchain_type = "@bazel_tools//tools/cpp:toolchain_type",
     )
     cc_jni_library(
