@@ -20,6 +20,9 @@ load(":transitions.bzl", "return_to_original_target_platforms_transition")
 
 visibility("//jni")
 
+# An empty zip archive consists of just the end of central directory record.
+_EMPTY_ZIP = "PK\005\006" + 18 * "\000"
+
 def _jni_headers_impl(ctx):
     # Giving the include directory a name with a header extension ensures
     # compatibility with Bazel 4.0.0, which only considers the extension and not
@@ -27,6 +30,13 @@ def _jni_headers_impl(ctx):
     # header files (see ad652f12a6).
     include_dir = ctx.actions.declare_directory(ctx.attr.name + ".h")
     native_headers_jar = ctx.attr.lib[0][JavaInfo].outputs.native_headers
+    if not native_headers_jar:
+        # rules_java 10.0.0 provides no native headers jar for a java_library
+        # without srcs.
+        # TODO: Drop this once https://github.com/bazelbuild/rules_java/pull/408
+        #  lands in a rules_java bug fix release.
+        native_headers_jar = ctx.actions.declare_file(ctx.attr.name + "_empty.jar")
+        ctx.actions.write(native_headers_jar, _EMPTY_ZIP)
 
     args = ctx.actions.args()
     args.add("x")
