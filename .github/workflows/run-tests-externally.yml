@@ -40,6 +40,15 @@ jobs:
             jdk: 17
           - bazel_mode: workspace
             jdk: 21
+          # GitHub cancels macOS jobs that don't get a runner in time, so
+          # test JDK 8 only with WORKSPACE and JDK 21 only with Bzlmod.
+          - os: macos-latest
+            jdk: 11
+          - os: macos-latest
+            jdk: 17
+          - os: macos-latest
+            bazel_mode: module
+            jdk: 8
         include:
           - os: ubuntu-latest
             cache: "/home/runner/.cache/bazel-disk"
